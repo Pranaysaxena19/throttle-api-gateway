@@ -1,0 +1,109 @@
+spring:
+  application:
+    name: api-gateway
+
+  cloud:
+    gateway:
+      # Drop duplicate CORS headers if a downstream service also emits them.
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin
+
+      # CORS is applied at the gateway only. Downstream services emit none.
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "${FE_ORIGIN:http://localhost:3000}"
+            allowedMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"]
+            allowedHeaders: ["*"]
+            exposedHeaders: ["X-Request-Id"]
+            allowCredentials: false
+            maxAge: 3600
+
+      # Routes are matched first-wins, so specific paths MUST come before /api/v1/cars/{slug}.
+      routes:
+        - id: cars-brands
+          uri: ${SEARCH_URI:http://localhost:8082}
+          predicates:
+            - Path=/api/v1/cars/brands
+          filters:
+            - StripPrefix=2
+
+        - id: cars-price-bounds
+          uri: ${SEARCH_URI:http://localhost:8082}
+          predicates:
+            - Path=/api/v1/cars/price-bounds
+          filters:
+            - StripPrefix=2
+
+        - id: cars-suggest
+          uri: ${SEARCH_URI:http://localhost:8082}
+          predicates:
+            - Path=/api/v1/cars/suggest
+          filters:
+            - StripPrefix=2
+
+        - id: cars-slugs
+          uri: ${CATALOG_URI:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/cars/slugs
+          filters:
+            - StripPrefix=2
+
+        # Listing/search (no path segment after /cars) → search-service
+        - id: cars-listing
+          uri: ${SEARCH_URI:http://localhost:8082}
+          predicates:
+            - Path=/api/v1/cars
+          filters:
+            - StripPrefix=2
+
+        # Detail page → catalog (source of truth)
+        - id: cars-by-slug
+          uri: ${CATALOG_URI:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/cars/{slug}
+          filters:
+            - StripPrefix=2
+
+        - id: admin-auth
+          uri: ${ADMIN_AUTH_URI:http://localhost:8084}
+          predicates:
+            - Path=/api/v1/admin/auth/**
+          filters:
+            - StripPrefix=2
+
+        - id: admin-cars
+          uri: ${CATALOG_URI:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/admin/cars/**
+          filters:
+            - StripPrefix=2
+
+        - id: admin-media
+          uri: ${MEDIA_URI:http://localhost:8083}
+          predicates:
+            - Path=/api/v1/admin/media/**
+          filters:
+            - StripPrefix=2
+
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, gateway
+  endpoint:
+    health:
+      show-details: when-authorized
+    gateway:
+      access: read-only
+
+logging:
+  level:
+    root: INFO
+    org.springframework.cloud.gateway: INFO
+    com.throttle: DEBUG
